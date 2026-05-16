@@ -73,7 +73,7 @@ groups:
   - name: attacker
     nodes:
       - attacker
-  - name: dos_lab
+  - name: doslab
     nodes:
       - siem
       - sensor
