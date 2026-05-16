@@ -1,0 +1,30 @@
+---
+- name: Common CR-DOS-01 preparation
+  hosts: dos_lab
+  become: true
+  roles:
+    - common
+
+- name: Provision SIEM
+  hosts: siem
+  become: true
+  roles:
+    - siem
+
+- name: Provision WEB WAF
+  hosts: web_waf
+  become: true
+  roles:
+    - web_waf
+
+- name: Provision Sensor
+  hosts: sensor
+  become: true
+  roles:
+    - sensor
+
+- name: Provision Attacker
+  hosts: attacker
+  become: true
+  roles:
+    - attacker

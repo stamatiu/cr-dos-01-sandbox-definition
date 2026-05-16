@@ -1,0 +1,68 @@
+---
+- name: Install sensor packages where available
+  apt:
+    name:
+      - zeek
+      - filebeat
+      - tcpdump
+    state: present
+  ignore_errors: true
+
+- name: Write sensor heartbeat publisher
+  copy:
+    dest: /opt/cr-dos/sensor_heartbeat.py
+    mode: '0755'
+    content: |
+      #!/usr/bin/env python3
+      import json, time, socket, urllib.request
+      ES = "http://siem:9200/cr-dos-sensor-heartbeat/_doc"
+      while True:
+          doc = {
+              '@timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+              'event_source': 'sensor-heartbeat',
+              'sensor_host': socket.gethostname(),
+              'message': 'CR-DOS-01 sensor heartbeat; Zeek/Filebeat role placeholder operational'
+          }
+          try:
+              req = urllib.request.Request(ES, data=json.dumps(doc).encode(), headers={'Content-Type':'application/json'})
+              urllib.request.urlopen(req, timeout=3).read()
+          except Exception as e:
+              print(f"heartbeat warning: {e}", flush=True)
+          time.sleep(30)
+
+- name: Install sensor heartbeat service
+  copy:
+    dest: /etc/systemd/system/cr-dos-sensor-heartbeat.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=CR-DOS-01 sensor heartbeat to SIEM
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      ExecStart=/usr/bin/python3 /opt/cr-dos/sensor_heartbeat.py
+      Restart=always
+      RestartSec=5
+      User=root
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Start sensor heartbeat service
+  systemd:
+    name: cr-dos-sensor-heartbeat.service
+    daemon_reload: true
+    state: started
+    enabled: true
+
+- name: Write sensor validation note
+  copy:
+    dest: /home/{{ trainee_user }}/CR-DOS-01_SENSOR_README.txt
+    owner: "{{ trainee_user }}"
+    group: "{{ trainee_user }}"
+    mode: '0644'
+    content: |
+      CR-DOS-01 sensor node.
+      If Zeek is installed by the base image/repository, use: sudo zeekctl status
+      This package also starts cr-dos-sensor-heartbeat.service so the SIEM receives sensor evidence.

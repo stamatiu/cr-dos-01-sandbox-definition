@@ -1,0 +1,155 @@
+---
+- name: Install web/WAF packages
+  apt:
+    name:
+      - nginx
+      - libnginx-mod-http-modsecurity
+      - modsecurity-crs
+      - python3
+    state: present
+  ignore_errors: true
+
+- name: Ensure nginx is installed if ModSecurity packages were unavailable
+  apt:
+    name: nginx
+    state: present
+
+- name: Create demo web application files
+  copy:
+    dest: /var/www/html/index.html
+    mode: '0644'
+    content: |
+      <!doctype html>
+      <html><head><title>CR-DOS-01 Baseline Web App</title></head>
+      <body>
+      <h1>CR-DOS-01 Baseline Web App</h1>
+      <p>This is the benign web target for the DoS baseline exercise.</p>
+      <ul>
+        <li><a href="/">Home</a></li>
+        <li><a href="/status">Status</a></li>
+        <li><a href="/about">About</a></li>
+      </ul>
+      </body></html>
+
+- name: Configure Nginx JSON logging and baseline endpoints
+  copy:
+    dest: /etc/nginx/sites-available/cr-dos-01.conf
+    mode: '0644'
+    content: |
+      log_format cr_json escape=json '{'
+        '"@timestamp":"$time_iso8601",'
+        '"remote_addr":"$remote_addr",'
+        '"host":"$host",'
+        '"method":"$request_method",'
+        '"uri":"$uri",'
+        '"request":"$request",'
+        '"status":$status,'
+        '"body_bytes_sent":$body_bytes_sent,'
+        '"request_time":$request_time,'
+        '"user_agent":"$http_user_agent"'
+      '}';
+
+      server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+        server_name _;
+        access_log /var/log/nginx/cr_dos_access.json cr_json;
+        error_log /var/log/nginx/cr_dos_error.log warn;
+
+        root /var/www/html;
+        index index.html;
+
+        location /status {
+          default_type text/plain;
+          return 200 "OK CR-DOS-01\n";
+        }
+
+        location /about {
+          default_type text/plain;
+          return 200 "CR-DOS-01 benign baseline endpoint\n";
+        }
+
+        location / {
+          try_files $uri $uri/ =404;
+        }
+      }
+
+- name: Enable CR-DOS-01 Nginx site
+  file:
+    src: /etc/nginx/sites-available/cr-dos-01.conf
+    dest: /etc/nginx/sites-enabled/cr-dos-01.conf
+    state: link
+    force: true
+
+- name: Disable default Nginx site
+  file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+
+- name: Test Nginx configuration
+  command: nginx -t
+  changed_when: false
+
+- name: Restart Nginx
+  service:
+    name: nginx
+    state: restarted
+    enabled: true
+
+- name: Write lightweight WAF log shipper to Elasticsearch
+  copy:
+    dest: /opt/cr-dos/waf_log_shipper.py
+    mode: '0755'
+    content: |
+      #!/usr/bin/env python3
+      import json, time, urllib.request, urllib.error, os
+      LOG = "/var/log/nginx/cr_dos_access.json"
+      ES = "http://siem:9200/cr-dos-waf-access/_doc"
+      def post(doc):
+          data = json.dumps(doc).encode()
+          req = urllib.request.Request(ES, data=data, headers={'Content-Type':'application/json'})
+          try:
+              urllib.request.urlopen(req, timeout=3).read()
+          except Exception as e:
+              print(f"shipper warning: {e}", flush=True)
+      while not os.path.exists(LOG):
+          time.sleep(1)
+      with open(LOG, 'r', encoding='utf-8', errors='replace') as f:
+          f.seek(0, os.SEEK_END)
+          while True:
+              line = f.readline()
+              if not line:
+                  time.sleep(1)
+                  continue
+              try:
+                  doc = json.loads(line)
+              except Exception:
+                  doc = {'@timestamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'message': line.strip(), 'parser_error': True}
+              doc['event_source'] = 'web-waf-nginx'
+              post(doc)
+
+- name: Install WAF log shipper service
+  copy:
+    dest: /etc/systemd/system/cr-dos-waf-log-shipper.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=CR-DOS-01 WAF log shipper to Elasticsearch
+      After=network-online.target nginx.service
+      Wants=network-online.target
+
+      [Service]
+      ExecStart=/usr/bin/python3 /opt/cr-dos/waf_log_shipper.py
+      Restart=always
+      RestartSec=5
+      User=root
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Start WAF log shipper
+  systemd:
+    name: cr-dos-waf-log-shipper.service
+    daemon_reload: true
+    state: started
+    enabled: true

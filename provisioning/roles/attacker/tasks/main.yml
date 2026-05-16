@@ -1,0 +1,65 @@
+---
+- name: Install attacker baseline tools
+  apt:
+    name:
+      - curl
+      - wrk
+      - jq
+    state: present
+  ignore_errors: true
+
+- name: Ensure curl is present even if wrk package is unavailable
+  apt:
+    name: curl
+    state: present
+
+- name: Write benign baseline generator
+  copy:
+    dest: /opt/cr-dos/generate_baseline.sh
+    mode: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      TARGET="${1:-http://web-waf/}"
+      echo "CR-DOS-01 benign baseline traffic generator"
+      echo "Target: ${TARGET}"
+      echo "Safety: low-rate, sandbox-only traffic. Do not use this script outside the lab."
+      PATHS=("/" "/status" "/about" "/missing" "/" "/status")
+      for round in $(seq 1 5); do
+        for p in "${PATHS[@]}"; do
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${TARGET%/}${p}")
+          echo "round=${round} path=${p} status=${code}"
+          sleep 1
+        done
+      done
+      if command -v wrk >/dev/null 2>&1; then
+        echo "Running short low-concurrency wrk baseline: 20 seconds, 1 thread, 2 connections"
+        wrk -t1 -c2 -d20s "${TARGET}" || true
+      else
+        echo "wrk is not installed; curl-only baseline completed."
+      fi
+      echo "Baseline generation completed. Now inspect Kibana/Discover on http://siem:5601/."
+
+- name: Write quick connectivity helper
+  copy:
+    dest: /opt/cr-dos/check_connectivity.sh
+    mode: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      ping -c 2 web-waf
+      curl -I http://web-waf/
+      curl -I http://siem:5601/ || true
+      echo "Connectivity checks completed."
+
+- name: Write attacker README
+  copy:
+    dest: /home/{{ trainee_user }}/CR-DOS-01_ATTACKER_README.txt
+    owner: "{{ trainee_user }}"
+    group: "{{ trainee_user }}"
+    mode: '0644'
+    content: |
+      CR-DOS-01 attacker/traffic-generator node.
+      Baseline command: /opt/cr-dos/generate_baseline.sh
+      Connectivity command: /opt/cr-dos/check_connectivity.sh
+      Target: http://web-waf/

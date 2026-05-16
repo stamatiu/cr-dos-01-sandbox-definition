@@ -1,0 +1,81 @@
+# KYPO/CyberRangeCZ sandbox topology for CR-DOS-01.
+# IMPORTANT: adapt base_box.image, base_box.mgmt_user and flavor values to the
+# image/flavor names available in your KYPO/OpenStack installation.
+name: cr-dos-01-baseline
+
+hosts:
+  - name: siem
+    base_box:
+      image: ubuntu-22.04
+      mgmt_user: ubuntu
+    flavor: standard.medium
+  - name: sensor
+    base_box:
+      image: ubuntu-22.04
+      mgmt_user: ubuntu
+    flavor: standard.small
+  - name: web-waf
+    base_box:
+      image: ubuntu-22.04
+      mgmt_user: ubuntu
+    flavor: standard.small
+  - name: attacker
+    base_box:
+      image: kali
+      mgmt_user: debian
+    flavor: standard.small
+
+routers:
+  - name: router
+    base_box:
+      image: ubuntu-22.04
+      mgmt_user: ubuntu
+    flavor: standard.small
+
+wan:
+  name: internet-connection
+  cidr: 100.100.100.0/24
+
+networks:
+  - name: dos-switch
+    cidr: 10.10.0.0/24
+    accessible_by_user: true
+
+net_mappings:
+  - host: siem
+    network: dos-switch
+    ip: 10.10.0.10
+  - host: sensor
+    network: dos-switch
+    ip: 10.10.0.20
+  - host: web-waf
+    network: dos-switch
+    ip: 10.10.0.30
+  - host: attacker
+    network: dos-switch
+    ip: 10.10.0.40
+
+router_mappings:
+  - router: router
+    network: dos-switch
+    ip: 10.10.0.1
+
+groups:
+  - name: siem
+    nodes:
+      - siem
+  - name: sensor
+    nodes:
+      - sensor
+  - name: web_waf
+    nodes:
+      - web-waf
+  - name: attacker
+    nodes:
+      - attacker
+  - name: dos_lab
+    nodes:
+      - siem
+      - sensor
+      - web-waf
+      - attacker

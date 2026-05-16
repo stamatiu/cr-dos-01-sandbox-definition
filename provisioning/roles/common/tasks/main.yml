@@ -1,0 +1,68 @@
+---
+- name: Wait for apt/dpkg locks
+  shell: |
+    while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/dpkg/lock >/dev/null 2>&1; do
+      sleep 5
+    done
+  changed_when: false
+
+- name: Update apt cache
+  apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install common utilities
+  apt:
+    name:
+      - curl
+      - jq
+      - vim
+      - net-tools
+      - iproute2
+      - ca-certificates
+      - gnupg
+      - python3
+      - python3-pip
+      - chrony
+    state: present
+
+- name: Ensure trainee user exists
+  user:
+    name: "{{ trainee_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    password: "{{ trainee_password_plain | password_hash('sha512') }}"
+
+- name: Allow passwordless sudo for trainee in the training sandbox
+  copy:
+    dest: /etc/sudoers.d/90-cr-dos-trainee
+    owner: root
+    group: root
+    mode: '0440'
+    content: "{{ trainee_user }} ALL=(ALL) NOPASSWD:ALL\n"
+
+- name: Create common directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ trainee_user }}"
+    group: "{{ trainee_user }}"
+    mode: '0755'
+  loop:
+    - /opt/cr-dos
+    - /home/{{ trainee_user }}/passkeys
+
+- name: Add sandbox host aliases
+  lineinfile:
+    path: /etc/hosts
+    line: "{{ item.ip }} {{ item.names }}"
+    regexp: "^{{ item.ip | regex_escape() }}\\s+"
+    state: present
+  loop: "{{ host_aliases }}"
+
+- name: Synchronize time service
+  service:
+    name: chrony
+    state: started
+    enabled: true

@@ -1,0 +1,22 @@
+---
+trainee_user: trainee
+trainee_password_plain: Password123
+
+siem_ip: 10.10.0.10
+sensor_ip: 10.10.0.20
+web_waf_ip: 10.10.0.30
+attacker_ip: 10.10.0.40
+web_waf_url: "http://web-waf/"
+elasticsearch_url: "http://siem:9200"
+kibana_url: "http://siem:5601"
+
+passkey_access: "CR-DOS-01-START"
+passkey_tl1: "CR-DOS-01-TL1-HEALTH"
+passkey_tl2: "CR-DOS-01-TL2-BASELINE"
+passkey_tl3: "CR-DOS-01-TL3-SAVED"
+
+host_aliases:
+  - { ip: "10.10.0.10", names: "siem kibana elasticsearch" }
+  - { ip: "10.10.0.20", names: "sensor" }
+  - { ip: "10.10.0.30", names: "web-waf web waf target" }
+  - { ip: "10.10.0.40", names: "attacker" }

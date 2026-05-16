@@ -1,0 +1,165 @@
+---
+- name: Install Docker runtime for SIEM services
+  apt:
+    name:
+      - docker.io
+      - docker-compose-plugin
+    state: present
+
+- name: Enable and start Docker
+  service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Create SIEM working directory
+  file:
+    path: /opt/cr-dos/siem
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Write Elasticsearch/Kibana Docker Compose file
+  copy:
+    dest: /opt/cr-dos/siem/docker-compose.yml
+    mode: '0644'
+    content: |
+      services:
+        elasticsearch:
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.12.2
+          container_name: cr-dos-elasticsearch
+          environment:
+            - discovery.type=single-node
+            - xpack.security.enabled=false
+            - ES_JAVA_OPTS=-Xms768m -Xmx768m
+          ports:
+            - "9200:9200"
+          volumes:
+            - esdata:/usr/share/elasticsearch/data
+          healthcheck:
+            test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+            interval: 20s
+            timeout: 10s
+            retries: 20
+        kibana:
+          image: docker.elastic.co/kibana/kibana:8.12.2
+          container_name: cr-dos-kibana
+          environment:
+            - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+            - XPACK_SECURITY_ENABLED=false
+          ports:
+            - "5601:5601"
+          depends_on:
+            elasticsearch:
+              condition: service_healthy
+      volumes:
+        esdata:
+
+- name: Start SIEM containers
+  shell: docker compose up -d
+  args:
+    chdir: /opt/cr-dos/siem
+  changed_when: false
+
+- name: Wait for Elasticsearch
+  uri:
+    url: http://localhost:9200
+    status_code: 200
+  register: es_health
+  retries: 30
+  delay: 10
+  until: es_health.status == 200
+
+- name: Wait for Kibana HTTP endpoint
+  uri:
+    url: http://localhost:5601/api/status
+    status_code: [200, 503]
+    headers:
+      kbn-xsrf: cr-dos
+  register: kibana_status
+  retries: 30
+  delay: 10
+  until: kibana_status.status in [200, 503]
+
+- name: Create Kibana data view for CR-DOS indices
+  shell: |
+    curl -s -X POST http://localhost:5601/api/data_views/data_view \
+      -H 'kbn-xsrf: cr-dos' \
+      -H 'Content-Type: application/json' \
+      -d '{"data_view":{"title":"cr-dos-*","name":"CR-DOS baseline logs","timeFieldName":"@timestamp"}}' || true
+  changed_when: false
+
+- name: Write SIEM health check script
+  copy:
+    dest: /opt/cr-dos/check_tl1_health.sh
+    mode: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      echo "[TL1] Checking Elasticsearch..."
+      curl -fsS http://localhost:9200 >/dev/null
+      echo "[TL1] Checking Kibana..."
+      curl -fsS http://localhost:5601/api/status -H 'kbn-xsrf: cr-dos' >/dev/null || true
+      echo "[TL1] Checking WEB WAF from SIEM..."
+      curl -fsS http://web-waf/status >/dev/null
+      echo "All TL1 health checks passed."
+      echo "{{ passkey_tl1 }}"
+
+- name: Write baseline visibility check script
+  copy:
+    dest: /opt/cr-dos/check_tl2_baseline.sh
+    mode: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      echo "[TL2] Checking for CR-DOS baseline events in Elasticsearch..."
+      COUNT=$(curl -fsS 'http://localhost:9200/cr-dos-*/_count' -H 'Content-Type: application/json' -d '{"query":{"range":{"@timestamp":{"gte":"now-15m"}}}}' | jq -r '.count // 0')
+      echo "Events in the last 15 minutes: ${COUNT}"
+      if [ "${COUNT}" -lt 5 ]; then
+        echo "Not enough baseline events yet. Re-run /opt/cr-dos/generate_baseline.sh from attacker and retry."
+        exit 1
+      fi
+      echo "{{ passkey_tl2 }}"
+
+- name: Write baseline saved evidence check script
+  copy:
+    dest: /opt/cr-dos/check_tl3_baseline_saved.sh
+    mode: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      echo "[TL3] This check confirms that events exist. The instructor verifies screenshots/notes and the saved view/search."
+      COUNT=$(curl -fsS 'http://localhost:9200/cr-dos-*/_count' -H 'Content-Type: application/json' -d '{"query":{"range":{"@timestamp":{"gte":"now-30m"}}}}' | jq -r '.count // 0')
+      echo "Events in the last 30 minutes: ${COUNT}"
+      if [ "${COUNT}" -lt 5 ]; then
+        echo "No sufficient baseline evidence found. Generate traffic and refresh Kibana."
+        exit 1
+      fi
+      echo "Save your Kibana view/search as CR-DOS-01-Baseline and capture screenshots."
+      echo "{{ passkey_tl3 }}"
+
+- name: Write passkey files for instructor/trainee reference
+  copy:
+    dest: "/home/{{ trainee_user }}/passkeys/{{ item.name }}"
+    owner: "{{ trainee_user }}"
+    group: "{{ trainee_user }}"
+    mode: '0644'
+    content: "{{ item.value }}\n"
+  loop:
+    - { name: 'CR-DOS-01_TL1.txt', value: '{{ passkey_tl1 }}' }
+    - { name: 'CR-DOS-01_TL2.txt', value: '{{ passkey_tl2 }}' }
+    - { name: 'CR-DOS-01_TL3.txt', value: '{{ passkey_tl3 }}' }
+
+- name: Write SIEM usage note
+  copy:
+    dest: /home/{{ trainee_user }}/CR-DOS-01_SIEM_README.txt
+    owner: "{{ trainee_user }}"
+    group: "{{ trainee_user }}"
+    mode: '0644'
+    content: |
+      CR-DOS-01 SIEM
+      Kibana URL: http://siem:5601/
+      Elasticsearch URL: http://siem:9200/
+      Data view: cr-dos-*
+      Suggested saved view/search name: CR-DOS-01-Baseline
