@@ -6,17 +6,17 @@ name: cr-dos-01-baseline
 hosts:
   - name: siem
     base_box:
-      image: ubuntu-22.04
+      image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
     flavor: standard.medium
   - name: sensor
     base_box:
-      image: ubuntu-22.04
+      image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
     flavor: standard.small
   - name: web-waf
     base_box:
-      image: ubuntu-22.04
+      image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
     flavor: standard.small
   - name: attacker
@@ -28,7 +28,7 @@ hosts:
 routers:
   - name: router
     base_box:
-      image: ubuntu-22.04
+      image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
     flavor: standard.small
 
