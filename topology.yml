@@ -67,7 +67,7 @@ groups:
   - name: sensor
     nodes:
       - sensor
-  - name: web_waf
+  - name: webwaf
     nodes:
       - web-waf
   - name: attacker
