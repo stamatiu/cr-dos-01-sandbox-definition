@@ -1,6 +1,6 @@
 ---
 - name: Common CR-DOS-01 preparation
-  hosts: dos_lab
+  hosts: doslab
   become: true
   roles:
     - common
@@ -12,7 +12,7 @@
     - siem
 
 - name: Provision WEB WAF
-  hosts: web_waf
+  hosts: webwaf
   become: true
   roles:
     - web_waf
