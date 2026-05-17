@@ -8,29 +8,29 @@ hosts:
     base_box:
       image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
-    flavor: standard.medium
+    flavor: c4_r8_d40
   - name: sensor
     base_box:
       image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
-    flavor: standard.small
+    flavor: c4_r8_d40
   - name: web-waf
     base_box:
       image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
-    flavor: standard.small
+    flavor: c4_r8_d40
   - name: attacker
     base_box:
       image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
-    flavor: standard.small
+    flavor: c4_r8_d40
 
 routers:
   - name: router
     base_box:
       image: ubuntu-noble-x86_64
       mgmt_user: ubuntu
-    flavor: standard.small
+    flavor: c4_r8_d40
 
 wan:
   name: internet-connection
