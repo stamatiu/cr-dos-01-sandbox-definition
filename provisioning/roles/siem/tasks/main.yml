@@ -3,8 +3,9 @@
   apt:
     name:
       - docker.io
-      - docker-compose-plugin
+      - docker-compose-v2
     state: present
+    update_cache: true
 
 - name: Enable and start Docker
   service:
